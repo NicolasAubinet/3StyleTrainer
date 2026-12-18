@@ -48,20 +48,10 @@ class _LetterPairsListScreenState extends State<LetterPairsListScreen> {
   // Brief red pulse on the highlighted cell when a wrong case lands.
   bool _flash = false;
   async.Timer? _flashTimer;
-  async.Timer? _feedbackTimer;
-  async.Timer? _baselineTimer;
 
   // Grid metrics captured during layout, for scrolling the cursor into view.
   int _crossAxisCount = 0;
   double _itemHeight = 0;
-
-  // How long the cube must sit still before a non-completing state is judged.
-  // Matches the timer.
-  static const Duration _quietPeriod = Duration(milliseconds: 500);
-  // How long it must sit still before that state is remembered as a baseline.
-  // Matches the timer: shorter than the verdict, so the gap between two
-  // attempts counts.
-  static const Duration _baselineQuietPeriod = Duration(milliseconds: 150);
 
   bool get _cubeDriven => _cubeRun != null;
   bool get _done => _cursor >= _algs.length;
@@ -105,7 +95,7 @@ class _LetterPairsListScreenState extends State<LetterPairsListScreen> {
     _moveSub?.cancel();
     _resyncSub?.cancel();
     _flashTimer?.cancel();
-    _cancelQuietTimers();
+    _cubeRun?.cancelRest();
     _scrollController.dispose();
     super.dispose();
   }
@@ -137,23 +127,18 @@ class _LetterPairsListScreenState extends State<LetterPairsListScreen> {
     final state = await cube.requestState();
     if (!mounted || _currentPair != pair) return;
     if (_cubeRun!.phase != CubePhase.recognition) return;
-    final norm = _normalise(state.facelets);
-    if (norm == _cubeRun!.caseStartFacelets) return;
-    _cubeRun!.rebaseline(pair, norm);
+    _cubeRun!.onState(_normalise(state.facelets));
   }
 
   void _onCubeState(CubeState state) {
     if (!mounted || !_cubeDriven || _done) return;
     final norm = _normalise(state.facelets);
-    if (_cubeRun!.onState(norm) != null) {
-      _onCaseComplete();
-      return;
-    }
-    _scheduleFeedback(norm);
+    _cubeRun!.watchState(norm,
+        onComplete: (_) => _onCaseComplete(),
+        onFeedback: () => _updateFeedback(norm));
   }
 
   void _onCaseComplete() {
-    _cancelQuietTimers();
     final endState = _cubeRun!.expectedFacelets ?? _currentFacelets;
     setState(() {
       _wrongExecuted = null;
@@ -167,8 +152,6 @@ class _LetterPairsListScreenState extends State<LetterPairsListScreen> {
 
   void _onCubeMove(CubeMove move) {
     if (!mounted || !_cubeDriven || _done) return;
-    // Still turning: the last settled state wasn't the end of anything.
-    _cancelQuietTimers();
     _cubeRun!.onMove();
     // Turning again means the carried wrong-case message has been read.
     if (_carriedWrong) {
@@ -177,33 +160,6 @@ class _LetterPairsListScreenState extends State<LetterPairsListScreen> {
         _wrongExecuted = null;
       });
     }
-  }
-
-  // Diagnose only once the turning stops: many algs pass through another case's
-  // finished state mid-execution, so a match seen while turning means nothing.
-  void _scheduleFeedback(String normFacelets) {
-    _cancelQuietTimers();
-    _baselineTimer = async.Timer(_baselineQuietPeriod, () {
-      if (!mounted || !_cubeDriven || _done) return;
-      _rememberRest(normFacelets);
-    });
-    _feedbackTimer = async.Timer(_quietPeriod, () {
-      if (!mounted || !_cubeDriven || _done) return;
-      _updateFeedback(normFacelets);
-    });
-  }
-
-  void _cancelQuietTimers() {
-    _feedbackTimer?.cancel();
-    _baselineTimer?.cancel();
-  }
-
-  // The cube stopped somewhere the case can't complete from: remember it, so
-  // finishing — or redoing — the shown pair from here still completes.
-  void _rememberRest(String normFacelets) {
-    final shown = _currentPair;
-    if (shown == null || _cubeRun!.phase != CubePhase.execution) return;
-    _cubeRun!.addBaseline(shown, normFacelets);
   }
 
   void _updateFeedback(String normFacelets) {
@@ -216,9 +172,8 @@ class _LetterPairsListScreenState extends State<LetterPairsListScreen> {
         normFacelets, baselines, _cubeAlgType!, _pairPool,
         shown: shown);
     if (wrong != null) {
-      // A full, clean case — just not the demanded one: keep demanding it.
       setState(() {
-        _wrongExecuted = wrong;
+        _wrongExecuted = wrong.pair;
         _carriedWrong = true;
       });
       _flashError();
@@ -239,7 +194,6 @@ class _LetterPairsListScreenState extends State<LetterPairsListScreen> {
     if (!mounted || !_cubeDriven || _done) return;
     final shown = _currentPair;
     if (shown == null) return;
-    _cancelQuietTimers();
     _cubeRun!.rebaseline(shown, _normalise(state.facelets));
   }
 

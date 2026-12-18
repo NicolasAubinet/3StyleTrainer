@@ -82,14 +82,6 @@ class _TimerScreenState extends State<TimerScreen> {
   bool _awaitingResync = false;
 
   _CubeFeedback? _feedback;
-  // The feedback was carried over from the case that just went wrong; it stays
-  // up on the new case until the user starts turning again.
-  bool _carriedFeedback = false;
-  // Un-normalised cube state at case start, for the orientation sweep.
-  String? _caseRawStart;
-  // The last state the cube reported, un-normalised: at the case's first move,
-  // the reading from just before that turn.
-  String? _lastReading;
   bool _orientationConfirmed = false;
   // The cube re-synced mid-case, so its time is no longer honest: don't record
   // it. Not a user mistake — it never reaches the summary's errors.
@@ -123,17 +115,6 @@ class _TimerScreenState extends State<TimerScreen> {
   List<AlgMistake>? _summaryMistakes;
   final ValueNotifier<int> _summaryRevision = ValueNotifier(0);
 
-  // How long the cube must sit still before a non-completing state is judged a
-  // mistake. Algs are meant to flow, so a pause this long already means you've
-  // stopped — waiting any longer just leaves the error hanging unexplained.
-  static const Duration _FEEDBACK_QUIET_PERIOD = Duration(milliseconds: 500);
-  // How long it must sit still before that state is remembered as a baseline.
-  // Shorter than the verdict: the gap between two attempts has to count, or a
-  // case whose baseline the cube has left can never be completed.
-  static const Duration _BASELINE_QUIET_PERIOD = Duration(milliseconds: 150);
-  async.Timer? _feedbackTimer;
-  async.Timer? _baselineTimer;
-
   // Brief flash on auto-advance: green on a clean completion, red on an error.
   bool _advanceFlash = false;
   bool _flashError = false;
@@ -146,10 +127,11 @@ class _TimerScreenState extends State<TimerScreen> {
   // Records one solved case: appends to the session list and, for recording
   // runs, writes the DB row and nudges the selector. Shared by both timing
   // modes. Cube runs patch the replay into the row once it is reconstructed.
-  void _recordSolve(Alg solved, int elapsedMilliseconds, {int? recognitionMs}) {
+  void _recordSolve(Alg solved, int elapsedMilliseconds,
+      {int? recognitionMs, DateTime? completedAt}) {
     // The solve's timestamp; for recorded runs the same value is written to the
     // DB row, so the summary can delete that exact row.
-    final int timestamp = DateTime.now().millisecondsSinceEpoch;
+    final timestamp = (completedAt ?? DateTime.now()).millisecondsSinceEpoch;
     times.add(AlgTime(times.length + 1, elapsedMilliseconds, solved,
         timestamp: timestamp, recognitionMs: recognitionMs));
     if (_isRecordingRun) {
@@ -358,68 +340,32 @@ class _TimerScreenState extends State<TimerScreen> {
       );
 
   void _onCubeState(CubeState state) {
-    if (!mounted || !isReady || _awaitingResync) return;
-    _lastReading = state.facelets;
+    if (!mounted || timerStartTime == null || _awaitingResync) return;
     final norm = _normalise(state.facelets);
-    final split = _cubeRun?.onState(norm);
-    if (split != null) {
-      _onCubeComplete(split);
-      return;
-    }
-    // The controller just took this as the case's start; keep the raw reading
-    // with it, so the orientation check still compares start against end.
-    if (_cubeRun?.phase == CubePhase.recognition) _caseRawStart = state.facelets;
-    _scheduleFeedback(state.facelets, norm);
-  }
-
-  // Diagnose only once the turning stops. Many algs pass *through* another
-  // case's finished state on the way — DG's alg is a prefix of DB's — so a
-  // match seen mid-execution means nothing, and acting on it would abandon a
-  // case the user is executing correctly. Every move restarts the wait.
-  void _scheduleFeedback(String rawFacelets, String normFacelets) {
-    _cancelQuietTimers();
-    _baselineTimer = async.Timer(_BASELINE_QUIET_PERIOD, () {
-      if (!mounted || !isReady) return;
-      _rememberRest(normFacelets);
-    });
-    _feedbackTimer = async.Timer(_FEEDBACK_QUIET_PERIOD, () {
-      if (!mounted || !isReady) return;
-      _updateFeedback(rawFacelets, normFacelets);
-    });
-  }
-
-  void _cancelQuietTimers() {
-    _feedbackTimer?.cancel();
-    _baselineTimer?.cancel();
-  }
-
-  // The cube stopped somewhere the case can't complete from: remember it, so
-  // finishing — or redoing — the shown pair from here still completes.
-  void _rememberRest(String normFacelets) {
-    final shown = alg?.name;
-    if (shown == null || _cubeRun!.phase != CubePhase.execution) return;
-    _cubeRun!.addBaseline(shown, normFacelets);
+    _cubeRun!.watchState(norm,
+        onComplete: _onCubeComplete,
+        onFeedback: () => _updateFeedback(state.facelets, norm));
   }
 
   // Hint whether a non-completing state means a different case (wrong pair) or
   // the right case in the wrong orientation. Orientation is checked only until
   // the first correct completion, and takes priority over the wrong-pair guess.
-  // Hints are sticky (kept until the case completes or a new one starts).
   void _updateFeedback(String rawFacelets, String normFacelets) {
     final shown = alg?.name;
     final baselines = _cubeRun?.baselines ?? const <String>[];
     if (shown == null || baselines.isEmpty) return;
 
-    if (!_orientationConfirmed && _caseRawStart != null) {
+    if (!_orientationConfirmed) {
+      final top = Settings().getCubeTopColour();
+      final front = Settings().getCubeFrontColour();
       final o = detectExecutedOrientation(
-        rawStart: _caseRawStart!,
+        rawStart: CubeOrientation.denormaliseFacelets(baselines.first,
+            top: top, front: front),
         rawEnd: rawFacelets,
         pair: shown,
         algType: _cubeAlgType!,
       );
-      final current =
-          (Settings().getCubeTopColour(), Settings().getCubeFrontColour());
-      if (o != null && o != current) {
+      if (o != null && o != (top, front)) {
         _setFeedback(_CubeFeedback.orientation(shown, o.$1, o.$2));
         return;
       }
@@ -428,8 +374,12 @@ class _TimerScreenState extends State<TimerScreen> {
     final wrong = ThreeStyleGeometry.executedOtherPair(
         normFacelets, baselines, _cubeAlgType!, _pairPool,
         shown: shown);
-    if (wrong != null) {
-      _onCubeError(shown, AlgMistakeKind.wrongCase, executed: wrong);
+    if (wrong == null) return;
+    if (wrong.fromStart) {
+      _onCubeError(shown, AlgMistakeKind.wrongCase, executed: wrong.pair);
+    } else {
+      // A pause inside a correct alg can make its middle look like another pair.
+      _setFeedback(_CubeFeedback.wrongCase(wrong.pair));
     }
   }
 
@@ -555,31 +505,15 @@ class _TimerScreenState extends State<TimerScreen> {
   }
 
   void _onCubeMove(CubeMove move) {
-    if (!mounted || !isReady || _awaitingResync) return;
-    // Still turning: whatever the last state looked like, it wasn't the end.
-    _cancelQuietTimers();
+    if (!mounted || timerStartTime == null || _awaitingResync) return;
     if (_caseMoves.length < _MAX_STORED_MOVES) _caseMoves.add(move);
     // First move of a case ends recognition; refresh the phase indicator.
-    final started = _cubeRun?.onMove() != null;
-    if (started) _baselineOnLastReading();
-    // Turning again means the carried-over error message has served its purpose.
-    if (_carriedFeedback) {
-      _carriedFeedback = false;
+    final started = _cubeRun!.onMove() != null;
+    if (_feedback?.kind == _FeedbackKind.wrongCase) {
       setState(() => _feedback = null);
     } else if (started) {
       setState(() {});
     }
-  }
-
-  // A case starts from where the cube was when it was turned, not from what we
-  // predicted when it came up: a move arrives before its own state, so the last
-  // reading is the cube one turn ago. Drift or a stray turn is absorbed here.
-  void _baselineOnLastReading() {
-    final shown = alg?.name;
-    final reading = _lastReading;
-    if (shown == null || reading == null) return;
-    _cubeRun!.rebaseline(shown, _normalise(reading));
-    _caseRawStart = reading;
   }
 
   // Arm from the cube's current physical state (no forced solve) once the
@@ -615,15 +549,10 @@ class _TimerScreenState extends State<TimerScreen> {
   // remaining case, in which case there's nothing else and it returns now.
   void _startCubeCase(String fromFacelets,
       {String? requeueAfter, _CubeFeedback? keepFeedback}) {
-    _cancelQuietTimers();
+    _cubeRun!.cancelRest();
     _feedback = keepFeedback;
-    _carriedFeedback = keepFeedback != null;
     _caseSpoiled = false;
     _caseMoves.clear();
-    _caseRawStart = _rawFacelets;
-    // Seeded, not left over from the last case: the first case of a run has no
-    // reading yet, and the cube's own state is the freshest there is.
-    _lastReading = _rawFacelets;
     Alg? drawn = _fetchNextAlg();
     if (requeueAfter != null) {
       widget.algProvider.requeue(requeueAfter);
@@ -651,13 +580,10 @@ class _TimerScreenState extends State<TimerScreen> {
     // Left alone only if the case hasn't started moving; mid-execution the
     // baseline is what the split is measured against.
     if (_cubeRun!.phase != CubePhase.recognition) return;
-    final norm = _normalise(state.facelets);
-    if (norm == _cubeRun!.caseStartFacelets) return;
-    _cubeRun!.rebaseline(pair, norm);
-    _caseRawStart = state.facelets;
+    _cubeRun!.onState(_normalise(state.facelets));
   }
 
-  void _onCubeComplete(CaseSplit split) {
+  void _onCubeComplete(CaseSplit split, {bool raceEnded = false}) {
     final finished = alg;
     if (finished == null) return;
     final spoiled = _caseSpoiled; // starting the next case clears the flag
@@ -673,7 +599,8 @@ class _TimerScreenState extends State<TimerScreen> {
       _feedback = null;
       if (!spoiled) {
         _recordSolve(finished, split.total.inMilliseconds,
-            recognitionMs: split.recognition.inMilliseconds);
+            recognitionMs: split.recognition.inMilliseconds,
+            completedAt: split.completedAt);
         if (recovered) {
           mistakes.add(AlgMistake(
               mistakes.length + 1, finished, AlgMistakeKind.recovered));
@@ -710,6 +637,7 @@ class _TimerScreenState extends State<TimerScreen> {
         if (mounted) setState(() {});
       });
     }
+    if (raceEnded) return;
     // A resync cost the case its honest time: no mistake, but no time either —
     // so back in the pool rather than dropped from the run. Review mode also
     // requeues a clean solve that stayed over target.
@@ -845,7 +773,7 @@ class _TimerScreenState extends State<TimerScreen> {
         c == CubeConnection.lost || c == CubeConnection.reconnecting;
     if (reconnecting) {
       _awaitingResync = true;
-      _cancelQuietTimers();
+      _cubeRun?.cancelRest();
     }
     if (reconnecting != _reconnecting) setState(() => _reconnecting = reconnecting);
   }
@@ -857,7 +785,7 @@ class _TimerScreenState extends State<TimerScreen> {
   void _onCubeResync(CubeState state) {
     if (!mounted) return;
     _awaitingResync = false;
-    if (!isReady) return;
+    if (timerStartTime == null) return;
     final shown = alg?.name;
     if (shown == null) return;
     final norm = _normalise(state.facelets);
@@ -868,15 +796,19 @@ class _TimerScreenState extends State<TimerScreen> {
       return;
     }
     _cubeRun!.rebaseline(shown, norm);
-    _caseRawStart = state.facelets;
     _caseSpoiled = true;
     // Moves were missed, so what we collected no longer describes the attempt.
     _caseMoves.clear();
-    _cancelQuietTimers();
     _setFeedback(_CubeFeedback.resynced());
   }
 
   void _onTimeRaceEnded() async {
+    _cubeRun?.cancelRest();
+    // Count a finish just before the buzzer, even if its quiet period hasn't elapsed.
+    if (!_awaitingResync) {
+      final recovery = _cubeRun?.confirmRecovery();
+      if (recovery != null) _onCubeComplete(recovery, raceEnded: true);
+    }
     List<AlgTime> timesCopy = List.from(times);
     List<AlgMistake> mistakesCopy = List.from(mistakes);
     int totalTimeMs = _elapsedSessionMs();
@@ -952,7 +884,7 @@ class _TimerScreenState extends State<TimerScreen> {
     refreshTimer.cancel();
     _advanceFlashTimer?.cancel();
     _requeueDebounce?.cancel();
-    _cancelQuietTimers();
+    _cubeRun?.cancelRest();
     _stateSub?.cancel();
     _moveSub?.cancel();
     _resyncSub?.cancel();

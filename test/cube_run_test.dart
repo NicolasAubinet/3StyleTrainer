@@ -171,10 +171,20 @@ void main() {
     // but off a later baseline, so it counts as a recovery.
     final fromBotch =
         ThreeStyleGeometry.expectedAfterPair(botched, 'AD', AlgType.Corner)!;
-    final split = c.onState(fromBotch);
+    clock = clock.add(const Duration(seconds: 2));
+    final finished = clock;
+    expect(c.onState(fromBotch), isNull);
+    expect(c.phase, CubePhase.execution);
+    clock = clock.add(const Duration(milliseconds: 500));
+    expect(c.onState(fromBotch), isNull); // a duplicate snapshot
+    final split = c.confirmRecovery();
     expect(split, isNotNull);
     expect(split!.recovered, isTrue);
+    expect(split.execution, const Duration(seconds: 2));
+    expect(split.completedAt, finished);
+    expect(c.expectedFacelets, fromBotch);
     expect(c.phase, CubePhase.complete);
+    expect(c.confirmRecovery(), isNull);
   });
 
   group('a case baselined on a state the cube has already left', () {
@@ -190,7 +200,7 @@ void main() {
       expect(c.onState(real), isNull);
       expect(c.phase, CubePhase.recognition);
       c.onMove();
-      expect(c.onState(done), isNotNull);
+      expect(c.onState(done)?.recovered, isFalse);
     });
 
     test('without that, executing the alg completes nothing', () {
@@ -203,7 +213,8 @@ void main() {
       expect(
           c.onState(
               ThreeStyleGeometry.expectedAfterPair(done, 'AD', AlgType.Corner)!),
-          isNotNull);
+          isNull);
+      expect(c.confirmRecovery()?.recovered, isTrue);
     });
   });
 
@@ -230,9 +241,129 @@ void main() {
     c.addBaseline('AD', afterR);
     final done =
         ThreeStyleGeometry.expectedAfterPair(afterR, 'AD', AlgType.Corner)!;
-    final split = c.onState(done);
-    expect(split, isNotNull);
-    expect(split!.recovered, isTrue);
+    expect(c.onState(done), isNull);
+    expect(c.confirmRecovery()?.recovered, isTrue);
+  });
+
+  test("EB completes cleanly on the last D' after pausing on D", () {
+    final c = make(AlgType.Corner)..startCase('EB', solved);
+    final cube = CubieCube();
+    CaseSplit? turn(String move) {
+      clock = clock.add(const Duration(milliseconds: 100));
+      return c.onState(_turn(c, cube, move));
+    }
+
+    expect(turn('D'), isNull);
+    clock = clock.add(const Duration(milliseconds: 200));
+    c.addBaseline('EB', cube.toFaceCube());
+    // The middle alone executes EB, but the setup still needs undoing.
+    for (final move in "R R D R' U R D' R' U' R'".split(' ')) {
+      expect(turn(move), isNull);
+    }
+    expect(c.phase, CubePhase.execution);
+    final split = turn("D'");
+    expect(split?.recovered, isFalse);
+    expect(split?.total, const Duration(milliseconds: 1400));
+    expect(c.confirmRecovery(), isNull);
+    expect(c.expectedFacelets, cube.toFaceCube());
+  });
+
+  testWidgets('a split final slice stays with its rep, not the next one',
+      (tester) async {
+    final c = CubeRunController(AlgType.Edge, now: tester.binding.clock.now);
+    final cube = CubieCube();
+    final results = <CaseSplit>[];
+    final first = USE_EDGE_AUDIO_SYLLABLES ? 'son' : 'PW';
+    final second = USE_EDGE_AUDIO_SYLLABLES ? 'chU' : 'VH';
+    void turn(String move) {
+      c.watchState(_turn(c, cube, move),
+          onComplete: results.add, onFeedback: () {});
+    }
+
+    // son: the first half of the last M matches from the early rest on L.
+    c.startCase(first, solved);
+    turn('L');
+    await tester.pump(const Duration(milliseconds: 780));
+    for (final m in "L' R L' B R B' R' L R' L F R' F' R".split(' ')) {
+      turn(m);
+    }
+    expect(results, isEmpty);
+    await tester.pump(const Duration(milliseconds: 1));
+    turn("L'");
+    expect(results.single.recovered, isFalse);
+
+    // chU: no stray L' should be charged to this case.
+    c.startCase(second, c.expectedFacelets!);
+    await tester.pump(const Duration(seconds: 2));
+    for (final m in "D' D D' F D' U L' L' U' D F D".split(' ')) {
+      turn(m);
+    }
+    await tester.pump(const Duration(seconds: 1));
+    expect(results, hasLength(2));
+    expect(results.last.recovered, isFalse);
+    expect(results.last.recognition, const Duration(seconds: 2));
+  });
+
+  testWidgets('a genuine recovery settles once, timed at the matching turn',
+      (tester) async {
+    final c = CubeRunController(AlgType.Corner, now: tester.binding.clock.now)
+      ..startCase('AD', solved);
+    final results = <CaseSplit>[];
+    void report(String state) {
+      c.watchState(state,
+          onComplete: results.add, onFeedback: () => fail('Unexpected hint'));
+    }
+
+    final rest = _turn(c, CubieCube(), 'R');
+    report(rest);
+    await tester.pump(const Duration(milliseconds: 200));
+    c.onMove();
+    final end =
+        ThreeStyleGeometry.expectedAfterPair(rest, 'AD', AlgType.Corner)!;
+    report(end);
+    await tester.pump(const Duration(milliseconds: 499));
+    expect(results, isEmpty);
+    report(end); // A duplicate reading doesn't restart the wait.
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(results.single.recovered, isTrue);
+    expect(results.single.total, const Duration(milliseconds: 200));
+    expect(c.expectedFacelets, end);
+  });
+
+  group('a provisional recovery is cancelled by', () {
+    late CubeRunController c;
+    setUp(() {
+      final rest = (CubieCube()..applyMove(Face.R, false)).toFaceCube();
+      c = make(AlgType.Corner)
+        ..startCase('AD', solved)
+        ..onMove()
+        ..addBaseline('AD', rest);
+      final end =
+          ThreeStyleGeometry.expectedAfterPair(rest, 'AD', AlgType.Corner)!;
+      expect(c.onState(end), isNull);
+    });
+
+    test('another move, even before its state arrives', () {
+      c.onMove();
+      expect(c.confirmRecovery(), isNull);
+      expect(c.phase, CubePhase.execution);
+    });
+
+    test('a different snapshot', () {
+      expect(c.onState(solved), isNull);
+      expect(c.confirmRecovery(), isNull);
+    });
+
+    test('a resync', () {
+      c.rebaseline('AD', solved);
+      expect(c.confirmRecovery(), isNull);
+    });
+
+    test('starting a new case', () {
+      c.startCase('BW', solved);
+      expect(c.confirmRecovery(), isNull);
+      expect(c.phase, CubePhase.recognition);
+    });
   });
 
   test('moves that cancel out still complete from the start baseline', () {
@@ -322,7 +453,7 @@ void main() {
           ThreeStyleGeometry.executedOtherPair(
               end, c.baselines, AlgType.Corner, pool,
               shown: 'AD'),
-          'DA');
+          (pair: 'DA', fromStart: true));
     });
 
     test('executed with a pause part-way through', () {
@@ -339,7 +470,7 @@ void main() {
           ThreeStyleGeometry.executedOtherPair(
               end, c.baselines, AlgType.Corner, pool,
               shown: 'AD'),
-          'DA',
+          (pair: 'DA', fromStart: true),
           reason: 'a pause must not stop the wrong alg being named');
     });
 
@@ -355,7 +486,28 @@ void main() {
           ThreeStyleGeometry.executedOtherPair(
               end, c.baselines, AlgType.Corner, pool,
               shown: 'AD'),
-          'DA');
+          (pair: 'DA', fromStart: false));
+    });
+
+    test('a wrong pair inside a correct alg is only a hint', () {
+      // hon (MW in SpeFFz): D' R' F R S' R' F' R S D, as sensed by the cube.
+      final pair = USE_EDGE_AUDIO_SYLLABLES ? 'hon' : 'MW';
+      final other = USE_EDGE_AUDIO_SYLLABLES ? 'hou' : 'MV';
+      final c = make(AlgType.Edge)..startCase(pair, solved);
+      final cube = CubieCube();
+      final rest = _turn(c, cube, "D'");
+      expect(c.onState(rest), isNull);
+      c.addBaseline(pair, rest);
+      for (final m in "R' F R B' F D' F' D F' B".split(' ')) {
+        expect(c.onState(_turn(c, cube, m)), isNull);
+      }
+      expect(c.confirmRecovery(), isNull);
+      expect(
+          ThreeStyleGeometry.executedOtherPair(cube.toFaceCube(), c.baselines,
+              AlgType.Edge, enumerateAlgs(AlgType.Edge),
+              shown: pair),
+          (pair: other, fromStart: false));
+      expect(c.onState(_turn(c, cube, 'D'))?.recovered, isFalse);
     });
 
     test('the shown case executed correctly is never called wrong', () {
@@ -378,6 +530,12 @@ void main() {
           reason: 'pausing mid-alg is not a botch');
     });
   });
+}
+
+String _turn(CubeRunController run, CubieCube cube, String move) {
+  run.onMove();
+  cube.applyMove(Face.values.byName(move[0]), move.endsWith("'"));
+  return cube.toFaceCube();
 }
 
 // Swap edge pieces [a] and [b] in [s].

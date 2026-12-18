@@ -156,11 +156,10 @@ class ThreeStyleGeometry {
     return null;
   }
 
-  /// The pair — other than [shown] — that the settled cube matches from any of
-  /// [baselines] (oldest first), mirroring completion so a pause mid-alg can't
-  /// hide a wrong alg. Completing [shown] wins: 3-cycles compose, so a correct
-  /// solve is also another case measured from an earlier rest.
-  static String? executedOtherPair(String currentFacelets,
+  /// A different pair seen from the start or a later rest, oldest first.
+  /// Only a match from the start is strong enough to abandon the shown case.
+  /// Completing [shown] always wins: 3-cycles can compose into another case.
+  static ({String pair, bool fromStart})? executedOtherPair(String currentFacelets,
       List<String> baselines, AlgType algType, Iterable<String> candidatePairs,
       {required String shown}) {
     for (final b in baselines) {
@@ -168,7 +167,9 @@ class ThreeStyleGeometry {
     }
     for (final b in baselines) {
       final p = matchingPair(currentFacelets, b, algType, candidatePairs);
-      if (p != null && p != shown) return p;
+      if (p != null && p != shown) {
+        return (pair: p, fromStart: b == baselines.first);
+      }
     }
     return null;
   }

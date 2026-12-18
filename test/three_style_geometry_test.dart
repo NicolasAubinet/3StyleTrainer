@@ -360,7 +360,7 @@ void main() {
           ThreeStyleGeometry.executedOtherPair(
               exp, [solved], AlgType.Parity, ['A', 'B', 'C'],
               shown: pair),
-          'B');
+          (pair: 'B', fromStart: true));
     });
 
     test('a different edge swap still names the executed pair', () {
@@ -370,7 +370,7 @@ void main() {
           ThreeStyleGeometry.executedOtherPair(
               state, [solved], AlgType.Parity, ['A', 'B', 'C'],
               shown: pair),
-          'B');
+          (pair: 'B', fromStart: true));
     });
   });
 

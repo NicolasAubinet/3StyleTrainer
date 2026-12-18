@@ -100,6 +100,7 @@ class _SmartCubeConnectSheetState extends State<_SmartCubeConnectSheet> {
   bool _connecting = false;
   bool _closing = false;
   bool _showIntro = false;
+  bool _bluetoothOff = false;
   String? _error;
 
   CubeConnection get _conn => _mgr.connection.value;
@@ -123,6 +124,7 @@ class _SmartCubeConnectSheetState extends State<_SmartCubeConnectSheet> {
     if (_ready) {
       _stopScan();
       _connecting = false;
+      _bluetoothOff = false;
       _error = null;
     } else if (!_reconnecting && !_connecting && _scanSub == null) {
       // The cube dropped for good under us: back to looking for one.
@@ -134,8 +136,26 @@ class _SmartCubeConnectSheetState extends State<_SmartCubeConnectSheet> {
   void _startScan() {
     _scanSub = _mgr.scan().listen(
       (d) => setState(() => _found[d.id] = d),
-      onError: (Object e) => setState(() => _error = '$e'),
+      onError: _onError,
     );
+  }
+
+  void _onError(Object error) {
+    if (!mounted) return;
+    final wasConnecting = _connecting;
+    setState(() {
+      _connecting = false;
+      _bluetoothOff = error is BluetoothOffException;
+      if (_bluetoothOff) {
+        _error = null;
+        _found.clear();
+      } else if (wasConnecting) {
+        _error = '${AppLocalizations.of(context)!.smartCubeConnectFailed}: $error';
+      } else {
+        _error = '$error';
+      }
+    });
+    if (wasConnecting && !_bluetoothOff) _startScan();
   }
 
   Future<void> _stopScan() async {
@@ -189,13 +209,7 @@ class _SmartCubeConnectSheetState extends State<_SmartCubeConnectSheet> {
         ));
       }
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _connecting = false;
-          _error = '${AppLocalizations.of(context)!.smartCubeConnectFailed}: $e';
-        });
-        _startScan();
-      }
+      _onError(e);
     }
   }
 
@@ -307,6 +321,8 @@ class _SmartCubeConnectSheetState extends State<_SmartCubeConnectSheet> {
           _reconnectingBody(l10n, p)
         else if (_connecting)
           _busy(l10n.smartCubeConnecting, p)
+        else if (_bluetoothOff)
+          _bluetoothOffBody(l10n, p)
         else
           _scanBody(l10n, p),
         if (_error != null) ...[
@@ -452,6 +468,26 @@ class _SmartCubeConnectSheetState extends State<_SmartCubeConnectSheet> {
         icon: const Icon(Icons.bluetooth_disabled),
         label: Text(l10n.smartCubeDisconnect),
       );
+
+  Widget _bluetoothOffBody(AppLocalizations l10n, AppPalette p) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l10n.smartCubeBluetoothOff,
+            textAlign: TextAlign.center, style: TextStyle(color: p.textPrimary)),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: () {
+            setState(() => _bluetoothOff = false);
+            _startScan();
+          },
+          icon: const Icon(Icons.refresh),
+          label: Text(l10n.smartCubeTryAgain),
+        ),
+      ],
+    );
+  }
 
   Widget _scanBody(AppLocalizations l10n, AppPalette p) {
     if (_found.isEmpty) {

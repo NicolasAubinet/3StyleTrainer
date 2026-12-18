@@ -18,6 +18,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get smartCubeScanning => 'Scanning…';
 
   @override
+  String get smartCubeBluetoothOff =>
+      'Please turn on Bluetooth to connect your smart cube.';
+
+  @override
+  String get smartCubeTryAgain => 'Try again';
+
+  @override
   String get smartCubeNoneFound =>
       'No smart cubes found yet.\nPower on and turn your cube.';
 

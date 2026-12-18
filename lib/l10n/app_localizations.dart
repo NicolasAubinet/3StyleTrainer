@@ -112,6 +112,18 @@ abstract class AppLocalizations {
   /// **'Scanning…'**
   String get smartCubeScanning;
 
+  /// No description provided for @smartCubeBluetoothOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Please turn on Bluetooth to connect your smart cube.'**
+  String get smartCubeBluetoothOff;
+
+  /// No description provided for @smartCubeTryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get smartCubeTryAgain;
+
   /// No description provided for @smartCubeNoneFound.
   ///
   /// In en, this message translates to:

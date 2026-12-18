@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../model/cube_error.dart';
 import 'ble_transport.dart';
 
 /// [BleTransport] backed by `flutter_blue_plus` (Android / Windows / macOS /
@@ -18,9 +20,24 @@ class FlutterBluePlusTransport implements BleTransport {
   FlutterBluePlusTransport({List<String> webOptionalServices = const []})
       : _webOptionalServices = webOptionalServices.map(Guid.new).toList();
 
+  // Android uses the operation name as the error code, even for permission
+  // failures. Only the message distinguishes a disabled adapter.
+  Future<void> _translateBluetoothOff(Future<void> operation) async {
+    try {
+      await operation;
+    } on PlatformException catch (e) {
+      if (e.message == 'Bluetooth must be turned on') {
+        throw const BluetoothOffException();
+      }
+      rethrow;
+    }
+  }
+
   @override
   Stream<BleScanResult> scan() async* {
-    await FlutterBluePlus.startScan(webOptionalServices: _webOptionalServices);
+    await _translateBluetoothOff(
+      FlutterBluePlus.startScan(webOptionalServices: _webOptionalServices),
+    );
     yield* FlutterBluePlus.onScanResults.expand((batch) => batch).map(_toResult);
   }
 
@@ -37,7 +54,7 @@ class FlutterBluePlusTransport implements BleTransport {
     // personal / open-source / nonprofit use; switch to License.commercial (a
     // paid FBP license) if this app is ever distributed commercially — or pin
     // flutter_blue_plus to 1.x (BSD, no license arg) to avoid the question.
-    await device.connect(license: License.nonprofit);
+    await _translateBluetoothOff(device.connect(license: License.nonprofit));
     return _FbpPeripheral(device);
   }
 

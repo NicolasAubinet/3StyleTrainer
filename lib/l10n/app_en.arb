@@ -2,6 +2,8 @@
   "smartCube": "Smart cube",
   "smartCubeConnectTitle": "Connect a smart cube",
   "smartCubeScanning": "Scanning…",
+  "smartCubeBluetoothOff": "Please turn on Bluetooth to connect your smart cube.",
+  "smartCubeTryAgain": "Try again",
   "smartCubeNoneFound": "No smart cubes found yet.\nPower on and turn your cube.",
   "smartCubeConnect": "Connect",
   "smartCubeConnecting": "Connecting…",

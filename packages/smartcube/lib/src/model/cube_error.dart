@@ -1,3 +1,11 @@
+/// Bluetooth must be turned on before scanning or connecting.
+class BluetoothOffException implements Exception {
+  const BluetoothOffException();
+
+  @override
+  String toString() => 'Bluetooth is off';
+}
+
 /// The link came up but nothing the cube said could be decoded. Brands that
 /// derive their cipher key from the cube's MAC cannot tell a wrong MAC from a
 /// silent cube, so the driver probes for one decodable message and throws this

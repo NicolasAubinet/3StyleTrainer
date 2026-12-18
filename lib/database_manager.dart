@@ -535,17 +535,11 @@ class DatabaseManager {
       return;
     }
 
-    Map<String, Object> values = {
-      'name': customSet.name,
-      'algs': customSet.algsToString(),
-      'pieceType': customSet.pieceType?.name,
-    };
-    List<Object> whereArgs = [oldName];
     await _database.update(
       CUSTOM_SETS,
-      values,
+      customSet.toMap(),
       where: "name = ?",
-      whereArgs: whereArgs,
+      whereArgs: [oldName],
     );
   }
 

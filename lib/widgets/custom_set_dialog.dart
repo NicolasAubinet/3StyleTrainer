@@ -29,6 +29,8 @@ class _CustomSetDialogState extends State<CustomSetDialog> {
       text: widget.initialSet == null
           ? ''
           : widget.initialSet!.algs.join('\n')));
+  // Only offered once a smart-cube run has asked for it.
+  late AlgType? _pieceType = widget.initialSet?.pieceType;
 
   @override
   void dispose() {
@@ -94,6 +96,30 @@ class _CustomSetDialogState extends State<CustomSetDialog> {
               focusNode: _algs.focusNode,
               onTap: _algs.onTap,
             ),
+            if (widget.initialSet?.pieceType != null) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<AlgType?>(
+                initialValue: _pieceType,
+                style: textStyle,
+                dropdownColor: p.surfaceOpaque,
+                iconEnabledColor: p.textMuted,
+                decoration:
+                    _inputDecoration(context, l10n.customSetPieceType),
+                items: [
+                  for (final type in {
+                    AlgType.Corner,
+                    AlgType.Edge,
+                    widget.initialSet!.pieceType!,
+                  })
+                    DropdownMenuItem(
+                        value: type,
+                        child: Text(type.getLocalizedName(context))),
+                  DropdownMenuItem(
+                      value: null, child: Text(l10n.customSetPieceTypeAsk)),
+                ],
+                onChanged: (type) => setState(() => _pieceType = type),
+              ),
+            ],
           ],
         ),
       ),
@@ -113,7 +139,8 @@ class _CustomSetDialogState extends State<CustomSetDialog> {
                 algs.add(alg);
               }
             }
-            var customSet = CustomSet(_name.controller.text, algs);
+            var customSet = CustomSet(_name.controller.text, algs,
+                pieceType: _pieceType);
             if (widget.onSaved(customSet)) {
               Navigator.of(context).pop('save');
             }

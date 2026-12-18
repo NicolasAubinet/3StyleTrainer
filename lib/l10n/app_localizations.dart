@@ -592,6 +592,30 @@ abstract class AppLocalizations {
   /// **'Add some algs before saving'**
   String get customSetNoAlgs;
 
+  /// No description provided for @customSetPieceType.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart cube pieces'**
+  String get customSetPieceType;
+
+  /// No description provided for @customSetPieceTypeAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask next time'**
+  String get customSetPieceTypeAsk;
+
+  /// No description provided for @customSetPieceTypeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Corners or edges?'**
+  String get customSetPieceTypeTitle;
+
+  /// No description provided for @customSetPieceTypeMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'These pairs work for several piece types, so your smart cube needs to know which one to check. Your answer is saved with the set.'**
+  String get customSetPieceTypeMessage;
+
   /// No description provided for @deleteCustomSetConfirmTitle.
   ///
   /// In en, this message translates to:

@@ -6,6 +6,8 @@ import 'package:three_style_trainer/widgets/custom_set_dialog.dart';
 import '../alg_provider.dart';
 import '../database_manager.dart';
 import '../l10n/app_localizations.dart';
+import '../smart_cube/three_style_geometry.dart';
+import '../smart_cube_manager.dart';
 import '../theme/app_palette.dart';
 import '../theme/theme_scope.dart';
 import '../widgets/app_scaffold.dart';
@@ -62,7 +64,7 @@ class _AlgSetSelectorScreenState extends State<AlgSetSelectorScreen> {
         .toList();
   }
 
-  AlgProvider getAlgProvider() {
+  AlgProvider getAlgProvider({AlgType? pieceType}) {
     if (widget.algType == AlgType.Custom) {
       List<String> algs = [];
       for (int selectedIndex in selectedIndices) {
@@ -70,7 +72,7 @@ class _AlgSetSelectorScreenState extends State<AlgSetSelectorScreen> {
         List<String> setAlgs = getCustomAlgSet(setName);
         algs.addAll(setAlgs);
       }
-      return CustomProvider(algs);
+      return CustomProvider(algs, pieceType: pieceType);
     }
 
     List<String> allAlgSets = getAlgSets(widget.algType);
@@ -109,6 +111,58 @@ class _AlgSetSelectorScreenState extends State<AlgSetSelectorScreen> {
     }
     assert(algProvider != null, "Alg type not supported");
     return algProvider!;
+  }
+
+  List<CustomSet> get _selectedCustomSets => [
+        for (final i in selectedIndices)
+          for (final set in widget.customSets)
+            if (set.name == selectableAlgSets[i]) set,
+      ];
+
+  // For a cube run on custom pairs that fit several piece types, the type the
+  // cube should read them as: the selected sets' saved one, else asked once and
+  // saved. Returns false if the user dismissed the question.
+  Future<(bool, AlgType?)> _resolveCustomPieceType() async {
+    if (widget.algType != AlgType.Custom || !SmartCubeManager().isConnected) {
+      return (true, null);
+    }
+    final sets = _selectedCustomSets;
+    final candidates = ThreeStyleGeometry.candidateAlgTypes(
+        [for (final set in sets) ...set.algs]);
+    if (candidates.length < 2) return (true, null);
+
+    final saved = sets.map((s) => s.pieceType).toSet();
+    if (saved.length == 1 && candidates.contains(saved.first)) {
+      return (true, saved.first);
+    }
+
+    final chosen = await _askPieceType(candidates);
+    if (chosen == null) return (false, null);
+    for (final set in sets) {
+      if (set.pieceType == null || !candidates.contains(set.pieceType)) {
+        set.pieceType = chosen;
+        await DatabaseManager().setCustomSetPieceType(set.name, chosen);
+      }
+    }
+    return (true, chosen);
+  }
+
+  Future<AlgType?> _askPieceType(List<AlgType> candidates) {
+    final l10n = AppLocalizations.of(context)!;
+    return showDialog<AlgType>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.customSetPieceTypeTitle),
+        content: Text(l10n.customSetPieceTypeMessage),
+        actions: [
+          for (final type in candidates)
+            FilledButton(
+              child: Text(type.getLocalizedName(context)),
+              onPressed: () => Navigator.of(context).pop(type),
+            ),
+        ],
+      ),
+    );
   }
 
   List<String> getCustomAlgSet(String customSetName) {
@@ -229,6 +283,7 @@ class _AlgSetSelectorScreenState extends State<AlgSetSelectorScreen> {
         if (set.name == oldName) {
           set.name = customSet.name;
           set.algs = customSet.algs;
+          set.pieceType = customSet.pieceType;
         }
       }
       _refreshSelectableAlgSets();
@@ -394,7 +449,7 @@ class _AlgSetSelectorScreenState extends State<AlgSetSelectorScreen> {
     );
   }
 
-  void _onStartPressed() {
+  Future<void> _onStartPressed() async {
     if (selectedIndices.isEmpty) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
@@ -403,6 +458,8 @@ class _AlgSetSelectorScreenState extends State<AlgSetSelectorScreen> {
         ));
       return;
     }
+    final (proceed, pieceType) = await _resolveCustomPieceType();
+    if (!proceed || !mounted) return;
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -410,7 +467,7 @@ class _AlgSetSelectorScreenState extends State<AlgSetSelectorScreen> {
           PracticeType.sets,
           widget.targetTime,
           widget.raceTime,
-          getAlgProvider(),
+          getAlgProvider(pieceType: pieceType),
           widget.algType,
           widget.algsShownInAdvance,
           repeatUntilUnderTarget: widget.repeatUntilUnderTarget,

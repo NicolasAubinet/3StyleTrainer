@@ -340,15 +340,18 @@ class LetterPairProvider implements AlgProvider {
 
 class CustomProvider implements AlgProvider {
   final List<String> letterPairs;
+  // The custom set's chosen pieces, for a smart cube to read ambiguous pairs.
+  final AlgType? pieceType;
   List<String> letterPairsToExecute = [];
   int originalPairsToExecute = 0;
 
-  CustomProvider(this.letterPairs) {
+  CustomProvider(this.letterPairs, {this.pieceType}) {
     reset();
   }
 
   CustomProvider.fromFileContent(String multiLineContent)
-      : letterPairs = multiLineContent.split('\n') {
+      : letterPairs = multiLineContent.split('\n'),
+        pieceType = null {
     letterPairs.removeWhere((e) {
       return e.trim().isEmpty;
     });

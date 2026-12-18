@@ -326,7 +326,9 @@ class _TimerScreenState extends State<TimerScreen> {
   AlgType? _resolveCubeAlgType(SmartCubeManager mgr) {
     if (!mgr.isConnected) return null;
     if (widget.algType == AlgType.Custom) {
-      return ThreeStyleGeometry.detectAlgType(_customPairs);
+      final p = widget.algProvider;
+      return ThreeStyleGeometry.detectAlgType(_customPairs,
+          preferred: p is CustomProvider ? p.pieceType : null);
     }
     if (!CubeRunController.supports(widget.algType)) return null;
     final pool = enumerateAlgs(widget.algType);

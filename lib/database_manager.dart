@@ -11,7 +11,7 @@ import 'alg_structs.dart';
 import 'export_data.dart';
 import 'slowest.dart';
 
-const int DB_VERSION = 9;
+const int DB_VERSION = 10;
 
 const String RESULTS = "results";
 const String CUSTOM_SETS = "custom_sets";
@@ -32,7 +32,8 @@ class DatabaseManager {
     db.execute('''
         CREATE TABLE $CUSTOM_SETS(
           name TEXT PRIMARY KEY,
-          algs TEXT
+          algs TEXT,
+          pieceType TEXT
         )''');
   }
 
@@ -80,6 +81,9 @@ class DatabaseManager {
   Future<void> _upgradeDb(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 3) {
       createCustomSetsTable(db);
+    } else if (oldVersion < 10) {
+      await db
+          .execute('ALTER TABLE $CUSTOM_SETS ADD COLUMN pieceType TEXT');
     }
     if (oldVersion < 4) {
       // Old results were a single latest-time-per-case row with no timestamp.
@@ -533,7 +537,8 @@ class DatabaseManager {
 
     Map<String, Object> values = {
       'name': customSet.name,
-      'algs': customSet.algsToString()
+      'algs': customSet.algsToString(),
+      'pieceType': customSet.pieceType?.name,
     };
     List<Object> whereArgs = [oldName];
     await _database.update(
@@ -541,6 +546,19 @@ class DatabaseManager {
       values,
       where: "name = ?",
       whereArgs: whereArgs,
+    );
+  }
+
+  Future<void> setCustomSetPieceType(String name, AlgType pieceType) async {
+    if (!isUsingDatabase()) {
+      return;
+    }
+
+    await _database.update(
+      CUSTOM_SETS,
+      {'pieceType': pieceType.name},
+      where: "name = ?",
+      whereArgs: [name],
     );
   }
 

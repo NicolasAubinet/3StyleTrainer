@@ -181,17 +181,25 @@ enum EdgeBuffer {
 class CustomSet {
   String name;
   List<String> algs;
+  // The pieces a smart cube should read the pairs as, when they fit several
+  // (SpeFFz corners and edges share letters). Null until the user is asked.
+  AlgType? pieceType;
 
-  CustomSet(this.name, this.algs);
+  CustomSet(this.name, this.algs, {this.pieceType});
 
   Map<String, Object?> toMap() {
-    var map = <String, Object?>{"name": name, "algs": algsToString()};
+    var map = <String, Object?>{
+      "name": name,
+      "algs": algsToString(),
+      "pieceType": pieceType?.name,
+    };
     return map;
   }
 
   CustomSet.fromMap(Map<String, Object?> map)
       : name = map["name"] as String,
-        algs = (map["algs"] as String).split(",");
+        algs = (map["algs"] as String).split(","),
+        pieceType = AlgType.values.asNameMap()[map["pieceType"]];
 
   String algsToString() {
     return algs.join(",");

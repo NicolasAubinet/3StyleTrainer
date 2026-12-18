@@ -91,6 +91,24 @@ void main() {
     expect(parsed.customSets, hasLength(1));
   });
 
+  test('a custom set keeps its piece type through export, and omits it unset',
+      () {
+    final data = ExportData(
+      dbVersion: 10,
+      exportedAt: 1,
+      customSets: [
+        CustomSet('edges', ['AB'], pieceType: AlgType.Edge),
+        CustomSet('plain', ['CD']),
+      ],
+    );
+    final sets = (data.toJson()['sections'] as Map)['customSets'] as List;
+    expect((sets[1] as Map).containsKey('pieceType'), isFalse);
+
+    final parsed = ExportData.parse(jsonEncode(data.toJson()));
+    expect(parsed.customSets![0].pieceType, AlgType.Edge);
+    expect(parsed.customSets![1].pieceType, isNull);
+  });
+
   test('recognitionMs is omitted from JSON when null', () {
     final json = RecordedTime('Corner', 'AB', 1234, 5).toJson();
     expect(json.containsKey('recognitionMs'), isFalse);

@@ -288,6 +288,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get customSetNoAlgs => 'Add some algs before saving';
 
   @override
+  String get customSetPieceType => 'Smart cube pieces';
+
+  @override
+  String get customSetPieceTypeAsk => 'Ask next time';
+
+  @override
+  String get customSetPieceTypeTitle => 'Corners or edges?';
+
+  @override
+  String get customSetPieceTypeMessage =>
+      'These pairs work for several piece types, so your smart cube needs to know which one to check. Your answer is saved with the set.';
+
+  @override
   String get deleteCustomSetConfirmTitle => 'Confirm';
 
   @override

@@ -165,6 +165,22 @@ void main() {
       expect(ThreeStyleGeometry.detectAlgType(['AD', 'DA']), AlgType.Corner);
     });
 
+    test('SpeFFz edge pairs are ambiguous; the saved piece type wins', () {
+      expect(ThreeStyleGeometry.candidateAlgTypes(['AD', 'DA']),
+          [AlgType.Corner, AlgType.Edge]);
+      expect(
+          ThreeStyleGeometry.detectAlgType(['AD', 'DA'],
+              preferred: AlgType.Edge),
+          AlgType.Edge);
+    }, skip: USE_EDGE_AUDIO_SYLLABLES ? 'SpeFFz edges: audio flag is on' : false);
+
+    test('a preferred type that cannot map the pairs is ignored', () {
+      expect(
+          ThreeStyleGeometry.detectAlgType(['AD', 'DA'],
+              preferred: AlgType.TwoFlip),
+          AlgType.Corner);
+    });
+
     test('audio-syllable pairs resolve to edges', () {
       expect(ThreeStyleGeometry.detectAlgType(['be', 'pré']), AlgType.Edge);
     }, skip: USE_EDGE_AUDIO_SYLLABLES ? false : 'audio scheme disabled');

@@ -118,26 +118,32 @@ class ThreeStyleGeometry {
     return expected != null && expected == currentFacelets;
   }
 
-  /// The alg type whose geometry maps *every* pair in [pairs] — used to drive a
-  /// custom set cube-side when its pairs are actually a known scheme. Tries the
-  /// types in order (corner-first tie-break: a two-letter SpeFFz pair is valid
-  /// as both corner and edge). Returns `null` for an empty set or when no single
-  /// type maps all pairs.
-  static AlgType? detectAlgType(Iterable<String> pairs) {
+  /// Every alg type whose geometry maps *every* pair in [pairs], in order. More
+  /// than one means the set is ambiguous (a two-letter SpeFFz pair is valid as
+  /// both corner and edge). Empty for an empty set.
+  static List<AlgType> candidateAlgTypes(Iterable<String> pairs) {
     final list = pairs.toList();
-    if (list.isEmpty) return null;
-    for (final type in const [
-      AlgType.Corner,
-      AlgType.Edge,
-      AlgType.TwoFlip,
-      AlgType.TwoTwist,
-      AlgType.Parity,
-    ]) {
-      final ok = list.every(
-          (p) => expectedAfterPair(CubeState.solvedFacelets, p, type) != null);
-      if (ok) return type;
-    }
-    return null;
+    if (list.isEmpty) return const [];
+    return [
+      for (final type in const [
+        AlgType.Corner,
+        AlgType.Edge,
+        AlgType.TwoFlip,
+        AlgType.TwoTwist,
+        AlgType.Parity,
+      ])
+        if (list.every((p) =>
+            expectedAfterPair(CubeState.solvedFacelets, p, type) != null))
+          type,
+    ];
+  }
+
+  /// The alg type to drive a custom set cube-side: [preferred] if it maps every
+  /// pair, else the first candidate. `null` when no single type maps them all.
+  static AlgType? detectAlgType(Iterable<String> pairs, {AlgType? preferred}) {
+    final candidates = candidateAlgTypes(pairs);
+    if (preferred != null && candidates.contains(preferred)) return preferred;
+    return candidates.isEmpty ? null : candidates.first;
   }
 
   /// If the settled cube matches a *different* pair than the one shown, return

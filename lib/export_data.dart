@@ -115,7 +115,11 @@ class ExportData {
     }
     if (customSets != null) {
       sections['customSets'] =
-          customSets!.map((e) => {'name': e.name, 'algs': e.algsToString()}).toList();
+          customSets!.map((e) => {
+                'name': e.name,
+                'algs': e.algsToString(),
+                if (e.pieceType != null) 'pieceType': e.pieceType!.name,
+              }).toList();
     }
     if (settings != null) {
       sections['settings'] = settings;
